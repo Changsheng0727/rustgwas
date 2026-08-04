@@ -1,0 +1,11 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+src/Makevars
+src/Makevars.win
+src/rust/target/
+
+src/rust/vendor
+rustgwas.Rcheck/
+*.tar.gz

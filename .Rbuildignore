@@ -1,0 +1,10 @@
+^rustgwas\.Rproj$
+^\.Rproj\.user$
+^src/\.cargo$
+^src/rust/target$
+^src/Makevars$
+^src/Makevars\.win$
+^src/.*\.(o|dll)$
+
+^\.vscode$
+^src/rust/vendor$
