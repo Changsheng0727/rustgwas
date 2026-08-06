@@ -92,21 +92,40 @@
 
 .finish_gwas <- function(parsed, n_observed, covariate_rank = 1L,
                          rust_df = n_observed - 2L) {
-  df <- n_observed - covariate_rank - 1L
   estimate <- parsed$estimate
   standard_error <- parsed$standard_error
-  usable <- df > 0L & rust_df > 0L & is.finite(standard_error) &
+  n_observed <- rep(as.integer(n_observed), length.out = length(estimate))
+  rust_df <- rep(as.integer(rust_df), length.out = length(estimate))
+
+  df <- rep(NA_integer_, length(estimate))
+  estimable <- n_observed >= (covariate_rank + 2L)
+  df[estimable] <- as.integer(
+    n_observed[estimable] - covariate_rank - 1L
+  )
+
+  positive_se <- estimable & rust_df > 0L & is.finite(standard_error) &
     standard_error > 0
-  if (any(usable)) {
-    standard_error[usable] <- standard_error[usable] *
-      sqrt(rust_df[usable] / df[usable])
+  if (any(positive_se)) {
+    standard_error[positive_se] <- standard_error[positive_se] *
+      sqrt(rust_df[positive_se] / df[positive_se])
   }
+
   statistic <- rep(NA_real_, length(estimate))
-  usable <- usable & is.finite(estimate)
-  statistic[usable] <- estimate[usable] / standard_error[usable]
+  finite_se <- estimable & is.finite(estimate) & is.finite(standard_error) &
+    standard_error > 0
+  statistic[finite_se] <- estimate[finite_se] / standard_error[finite_se]
+
+  zero_se_nonzero <- estimable & is.finite(estimate) &
+    is.finite(standard_error) & standard_error == 0 & estimate != 0
+  statistic[zero_se_nonzero] <- sign(estimate[zero_se_nonzero]) * Inf
+
   p_value <- rep(NA_real_, length(statistic))
-  usable <- df > 0L & is.finite(statistic)
-  p_value[usable] <- 2 * stats::pt(-abs(statistic[usable]), df = df[usable])
+  finite_statistic <- estimable & is.finite(statistic)
+  p_value[finite_statistic] <- 2 * stats::pt(
+    -abs(statistic[finite_statistic]), df = df[finite_statistic]
+  )
+  p_value[zero_se_nonzero] <- 0
+
   list(
     estimate = estimate,
     standard_error = standard_error,
@@ -143,6 +162,47 @@ geno_qc <- function(geno) {
   result
 }
 
+.validate_filter_threshold <- function(value, name, lower, upper) {
+  if (!is.numeric(value) || length(value) != 1L || is.na(value) ||
+      !is.finite(value) || value < lower || value > upper) {
+    stop(sprintf("`%s` must be one finite number in [%g, %g].",
+                 name, lower, upper), call. = FALSE)
+  }
+  as.double(value)
+}
+
+#' Filter markers by minor-allele frequency and call rate.
+#'
+#' @param geno Numeric sample-by-marker dosage matrix in `[0, 2]`; `NA` is
+#'   allowed.
+#' @param maf_min Minimum minor-allele frequency to retain. Must be in
+#'   `[0, 0.5]`.
+#' @param call_rate_min Minimum fraction of non-missing genotypes to retain.
+#'   Must be in `[0, 1]`.
+#' @return A list with `genotype` (the filtered matrix), `keep` (a logical
+#'   vector aligned with the input markers), and `qc` (the complete QC table
+#'   before filtering).
+#' @export
+geno_filter <- function(geno, maf_min = 0.05, call_rate_min = 0.90) {
+  geno <- .validate_genotype(geno)
+  maf_min <- .validate_filter_threshold(maf_min, "maf_min", 0, 0.5)
+  call_rate_min <- .validate_filter_threshold(
+    call_rate_min, "call_rate_min", 0, 1
+  )
+
+  qc <- geno_qc(geno)
+  required <- c("maf", "call_rate")
+  if (!all(required %in% names(qc))) {
+    stop("QC output must contain `maf` and `call_rate` columns.",
+         call. = FALSE)
+  }
+  keep <- !is.na(qc$maf) & !is.na(qc$call_rate) &
+    qc$maf >= maf_min & qc$call_rate >= call_rate_min
+  filtered <- geno[, keep, drop = FALSE]
+
+  list(genotype = filtered, keep = keep, qc = qc)
+}
+
 #' Compute a VanRaden genomic relationship matrix.
 #'
 #' @param geno Numeric sample-by-marker dosage matrix in `[0, 2]`; `NA` is
@@ -173,8 +233,10 @@ kinship_vanraden <- function(geno) {
 #' @param phenotype Numeric phenotype vector, with optional `NA` values.
 #' @param map Optional data frame or matrix with one row per marker.
 #' @param covariates Optional numeric covariate vector, matrix, or data frame.
-#' @return A `rustgwas_gwas` data frame with effects, t statistics, degrees of
-#'   freedom, and two-sided p-values.
+#' @return A `rustgwas_gwas` data frame with the existing effect, standard
+#'   error, t statistic, degrees of freedom, and two-sided p-value columns,
+#'   plus `n` (marker-specific complete-case sample size) and `q_value`
+#'   (Benjamini-Hochberg adjusted p-value).
 #' @export
 gwas_scan <- function(geno, phenotype, map = NULL, covariates = NULL) {
   geno <- .validate_genotype(geno)
@@ -190,12 +252,14 @@ gwas_scan <- function(geno, phenotype, map = NULL, covariates = NULL) {
   estimate <- standard_error <- statistic <- p_value <-
     rep(NA_real_, ncol(geno))
   df <- rep(NA_integer_, ncol(geno))
+  n <- rep(0L, ncol(geno))
 
   if (is.null(covariates)) {
     parsed <- .parse_rust_gwas(
       gwas_linear_rust(geno, phenotype), ncol(geno)
     )
     n_observed <- colSums(!is.na(geno) & !is.na(phenotype))
+    n <- as.integer(n_observed)
     finished <- .finish_gwas(parsed, n_observed)
     estimate <- finished$estimate
     standard_error <- finished$standard_error
@@ -208,6 +272,7 @@ gwas_scan <- function(geno, phenotype, map = NULL, covariates = NULL) {
       complete <- !is.na(geno[, j]) & !is.na(phenotype)
       complete <- complete & rowSums(is.na(covariates)) == 0L
       n_observed <- sum(complete)
+      n[j] <- as.integer(n_observed)
       if (n_observed == 0L) {
         next
       }
@@ -216,10 +281,10 @@ gwas_scan <- function(geno, phenotype, map = NULL, covariates = NULL) {
       design_qr <- base::qr(design)
       rank <- design_qr$rank
       marker_df <- n_observed - rank - 1L
-      df[j] <- as.integer(marker_df)
       if (marker_df <= 0L || n_observed - 2L <= 0L) {
         next
       }
+      df[j] <- as.integer(marker_df)
 
       y_residual <- base::qr.resid(design_qr, phenotype[complete])
       g_residual <- base::qr.resid(design_qr, geno[complete, j])
@@ -248,6 +313,8 @@ gwas_scan <- function(geno, phenotype, map = NULL, covariates = NULL) {
     statistic = statistic,
     df = df,
     p_value = p_value,
+    n = n,
+    q_value = stats::p.adjust(p_value, method = "BH"),
     check.names = FALSE
   )
   if (!is.null(map)) {

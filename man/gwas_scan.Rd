@@ -17,8 +17,10 @@ allowed.}
 \item{covariates}{Optional numeric covariate vector, matrix, or data frame.}
 }
 \value{
-A \code{rustgwas_gwas} data frame with effects, t statistics, degrees of
-freedom, and two-sided p-values.
+A \code{rustgwas_gwas} data frame with the existing effect, standard
+error, t statistic, degrees of freedom, and two-sided p-value columns,
+plus \code{n} (marker-specific complete-case sample size) and \code{q_value}
+(Benjamini-Hochberg adjusted p-value).
 }
 \description{
 Run a single-marker linear GWAS.

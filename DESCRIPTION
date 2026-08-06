@@ -1,6 +1,6 @@
 Package: rustgwas
 Title: Fast Genomic Analysis Kernels Backed by Rust
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: c(
     person("Codex", role = c("aut", "cre"), email = "codex@example.com")
   )

@@ -34,7 +34,7 @@ Set-Location E:\AI_MATHMODELING\rustgwas
 & "C:\Program Files\R\R-4.6.0\bin\R.exe" CMD INSTALL .
 ```
 
-For package development, regenerate extendr wrappers before installation:
+For package development, regenerate extendr wrappers and R documentation before installation:
 
 ```r
 setwd("E:/AI_MATHMODELING/rustgwas")
@@ -65,6 +65,7 @@ y <- 1.5 * geno[, 3L] - 1.0 * geno[, 12L] + rnorm(n)
 
 library(rustgwas)
 qc <- geno_qc(geno)
+filtered <- geno_filter(geno, maf_min = 0.05, call_rate_min = 0.90)
 grm <- kinship_vanraden(geno)
 gwas <- gwas_scan(geno, y)
 head(gwas[order(gwas$p_value), ])
@@ -74,6 +75,10 @@ train <- sample.int(n, 60L); test <- setdiff(seq_len(n), train)
 fit <- gblup(geno[train, , drop = FALSE], y[train],
              test_geno = geno[test, , drop = FALSE], lambda = 1)
 fit$predictions
+
+# Delimited genotype files use the same samples-in-rows convention.
+write_genotype_table(geno, "genotypes.tsv")
+geno_again <- read_genotype_table("genotypes.tsv")
 ```
 
 ## Data contract and outputs
@@ -81,11 +86,11 @@ fit$predictions
 - `geno` is a numeric matrix with **samples in rows and markers in columns**. Phenotypes must follow the sample-row order.
 - Genotypes are additive diploid alternate-allele dosages: `0`, `1`, or `2`; missing values are `NA`.
 - The current wrappers accept missing dosages. For reproducible analyses, impute marker means after removing all-missing or monomorphic markers; keep marker IDs and order identical between training and test matrices.
-- `geno_qc()` returns one row per marker with QC statistics. `kinship_vanraden()` returns an `n x n` GRM. `gwas_scan()` returns marker effects, standard errors, test statistics, degrees of freedom, and two-sided p-values. `gblup()` returns fitted values, breeding values, optional test predictions, and `lambda`.
+- `geno_qc()` returns one row per marker with QC statistics. `geno_filter()` returns a filtered matrix, marker keep vector, and full QC table. `kinship_vanraden()` returns an `n x n` GRM. `gwas_scan()` returns marker effects, standard errors, test statistics, degrees of freedom, marker-specific sample sizes, p-values, and BH q-values. `gblup()` returns fitted values, breeding values, optional test predictions, and `lambda`.
 
 ## Limitations
 
 - Additive diploid dosage only: no dominance, haplotypes, polyploid dosage, genotype probabilities, or allele-flip reconciliation.
-- Dense in-memory matrices only; memory scales with samples times markers.
+- Dense in-memory matrices only; memory scales with samples times markers. Delimited-table I/O is supported; PLINK BED/BIM/FAM, VCF, BGEN, dosage probabilities, and compressed genotype formats are not parsed directly.
 - GWAS is quantitative-trait, single-marker linear regression; it is not logistic GWAS or a mixed-model association test.
 - Genomic selection is fixed-`lambda` ridge GBLUP using a VanRaden GRM. `lambda` must be finite and positive; variance-component estimation, cross-validation, and multi-trait models are not included.

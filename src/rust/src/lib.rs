@@ -1,5 +1,6 @@
 use extendr_api::error::Result as RResult;
 use extendr_api::prelude::*;
+use matrixmultiply::dgemm;
 
 const EPS: f64 = 1.0e-12;
 
@@ -94,6 +95,74 @@ fn missing_as_mean(value: f64, p: f64) -> f64 {
     }
 }
 
+fn retained_markers(geno: &RMatrix<f64>) -> (Vec<(usize, f64)>, f64) {
+    let frequencies = marker_frequencies(geno);
+    let (keep, denominator) = valid_marker_denominator(geno, &frequencies);
+    let markers = frequencies
+        .into_iter()
+        .enumerate()
+        .filter_map(|(marker, frequency)| {
+            if keep[marker] {
+                Some((
+                    marker,
+                    frequency.expect("kept marker must have a frequency"),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    (markers, denominator)
+}
+
+/// Pack centered genotypes as samples x markers in row-major order. This is
+/// the layout expected by the cache-blocked GEMM kernel below.
+fn centered_row_major(geno: &RMatrix<f64>, markers: &[(usize, f64)]) -> Vec<f64> {
+    let n_samples = geno.dim()[0];
+    let n_markers = markers.len();
+    let mut centered = vec![0.0; n_samples * n_markers];
+    for row in 0..n_samples {
+        let output = &mut centered[row * n_markers..(row + 1) * n_markers];
+        for (slot, &(marker, p)) in markers.iter().enumerate() {
+            output[slot] = missing_as_mean(column_value(geno, row, marker, n_samples), p) - 2.0 * p;
+        }
+    }
+    centered
+}
+
+/// Compute left %*% t(right), returning an R-compatible column-major matrix.
+fn cross_product(
+    left: &[f64],
+    n_left: usize,
+    right: &[f64],
+    n_right: usize,
+    n_markers: usize,
+) -> Vec<f64> {
+    let mut result = vec![0.0; n_left * n_right];
+    // SAFETY: the buffers contain n_* x n_markers f64 values in row-major
+    // order. The strides describe those layouts, and result has unique
+    // column-major elements for every output coordinate.
+    unsafe {
+        dgemm(
+            n_left,
+            n_markers,
+            n_right,
+            1.0,
+            left.as_ptr(),
+            n_markers as isize,
+            1,
+            right.as_ptr(),
+            1,
+            n_markers as isize,
+            0.0,
+            result.as_mut_ptr(),
+            1,
+            n_left as isize,
+        );
+    }
+    result
+}
+
 fn numeric_matrix(values: Vec<f64>, nrow: usize, ncol: usize) -> RMatrix<f64> {
     RMatrix::new_matrix(nrow, ncol, |row, col| values[row + col * nrow])
 }
@@ -158,33 +227,14 @@ fn marker_qc_rust(geno: RMatrix<f64>) -> RResult<Robj> {
 /// @return A sample-by-sample genomic relationship matrix.
 #[extendr]
 fn vanraden_grm_rust(geno: RMatrix<f64>) -> RResult<RMatrix<f64>> {
-    let (n_samples, n_markers) = validate_genotypes(&geno)?;
-    let frequencies = marker_frequencies(&geno);
-    let (keep, denominator) = valid_marker_denominator(&geno, &frequencies);
+    let (n_samples, _) = validate_genotypes(&geno)?;
+    let (markers, denominator) = retained_markers(&geno);
     if denominator <= EPS || !denominator.is_finite() {
         return Err("no polymorphic markers are available for the VanRaden GRM".into());
     }
 
-    let mut grm = vec![0.0; n_samples * n_samples];
-    for marker in 0..n_markers {
-        if !keep[marker] {
-            continue;
-        }
-        let p = frequencies[marker].unwrap();
-        for left in 0..n_samples {
-            let z_left = missing_as_mean(column_value(&geno, left, marker, n_samples), p) - 2.0 * p;
-            for right in 0..=left {
-                let z_right =
-                    missing_as_mean(column_value(&geno, right, marker, n_samples), p) - 2.0 * p;
-                grm[left + right * n_samples] += z_left * z_right;
-            }
-        }
-    }
-    for left in 0..n_samples {
-        for right in 0..left {
-            grm[right + left * n_samples] = grm[left + right * n_samples];
-        }
-    }
+    let centered = centered_row_major(&geno, &markers);
+    let mut grm = cross_product(&centered, n_samples, &centered, n_samples, markers.len());
     for value in &mut grm {
         *value /= denominator;
     }
@@ -292,32 +342,37 @@ fn cross_grm_rust(train: RMatrix<f64>, test: RMatrix<f64>) -> RResult<RMatrix<f6
         return Err("train and test must have the same number of markers".into());
     }
 
-    let frequencies = marker_frequencies(&train);
-    let (keep, denominator) = valid_marker_denominator(&train, &frequencies);
+    let (markers, denominator) = retained_markers(&train);
     if denominator <= EPS || !denominator.is_finite() {
         return Err("no polymorphic training markers are available for the cross-GRM".into());
     }
 
-    let mut cross = vec![0.0; n_test * n_train];
-    for marker in 0..n_markers {
-        if !keep[marker] {
-            continue;
-        }
-        let p = frequencies[marker].unwrap();
-        for test_row in 0..n_test {
-            let z_test =
-                missing_as_mean(column_value(&test, test_row, marker, n_test), p) - 2.0 * p;
-            for train_row in 0..n_train {
-                let z_train =
-                    missing_as_mean(column_value(&train, train_row, marker, n_train), p) - 2.0 * p;
-                cross[test_row + train_row * n_test] += z_test * z_train;
-            }
-        }
-    }
+    let train_centered = centered_row_major(&train, &markers);
+    let test_centered = centered_row_major(&test, &markers);
+    let mut cross = cross_product(
+        &test_centered,
+        n_test,
+        &train_centered,
+        n_train,
+        markers.len(),
+    );
     for value in &mut cross {
         *value /= denominator;
     }
     Ok(numeric_matrix(cross, n_test, n_train))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cross_product_matches_small_reference() {
+        let left = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let right = vec![2.0, 1.0, 0.0, 3.0, 4.0, 5.0];
+        let result = cross_product(&left, 2, &right, 2, 3);
+        assert_eq!(result, vec![4.0, 13.0, 26.0, 62.0]);
+    }
 }
 
 extendr_module! {
