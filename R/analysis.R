@@ -346,9 +346,6 @@ gwas_scan <- function(geno, phenotype, map = NULL, covariates = NULL) {
 .cross_relationship <- function(train_geno, test_geno) {
   result <- as.matrix(cross_grm_rust(train_geno, test_geno))
   expected <- c(nrow(test_geno), nrow(train_geno))
-  if (identical(dim(result), rev(expected))) {
-    result <- t(result)
-  }
   if (!is.numeric(result) || !identical(dim(result), expected) ||
       any(!is.finite(result))) {
     stop("Rust cross-GRM output has unexpected dimensions or values.",

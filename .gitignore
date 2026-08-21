@@ -7,6 +7,9 @@ src/Makevars.win
 src/rust/target/
 
 src/rust/vendor
+src/vendor/
 rustgwas.Rcheck/
 ..Rcheck/
 *.tar.gz
+docs/build/
+docs/rendered/

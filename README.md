@@ -1,6 +1,16 @@
 # rustgwas
 
-`rustgwas` is an R package with Rust-backed kernels for genotype QC, VanRaden genomic relationship matrices (GRMs), single-marker GWAS, and fixed-penalty ridge GBLUP. R remains the user-facing interface; Rust supplies the compiled numerical core.
+`rustgwas` is an R package for reproducible quantitative-trait GWAS and genomic selection. Rust-backed kernels accelerate genotype QC, VanRaden genomic relationship matrices (GRMs), cross-GRMs, and single-marker linear scans; R provides validated paper-oriented models, diagnostics, cross-validation, visualization, and export.
+
+## Paper workflow coverage
+
+- Input: delimited dosage tables, PLINK 1 BED/BIM/FAM, and uncompressed biallelic SNP VCF.
+- QC: marker MAF/call rate, sample missingness/heterozygosity, exact or chi-square HWE, and marker/sample filtering.
+- Structure: LD pruning, PCA, VanRaden GRM, and LD clumping of association hits.
+- GWAS: covariate-adjusted linear scans, EMMAX/GLS-style mixed-model scans, BH/FDR/Holm/Bonferroni correction, Manhattan plots, and QQ plots.
+- Genomic selection: GBLUP, RR-BLUP, Bayesian Ridge, Bayesian LASSO, repeated K-fold cross-validation, and prediction metrics/plots.
+- Quantitative genetics: dense profile-REML variance components and SNP heritability.
+- Reproducibility: structured paper bundles containing tables, models, parameters, manifests, and session information.
 
 ## Windows prerequisites
 
@@ -44,8 +54,14 @@ devtools::document()
 Check the installed package:
 
 ```powershell
-& "C:\Program Files\R\R-4.6.0\bin\R.exe" CMD check . --no-manual
+& "C:\Program Files\R\R-4.6.0\bin\R.exe" CMD build .
+& "C:\Program Files\R\R-4.6.0\bin\R.exe" CMD check rustgwas_0.3.0.tar.gz --no-manual
 ```
+
+## User manual
+
+- [Chinese LaTeX source](docs/rustgwas_manual.tex)
+- [Chinese PDF manual](docs/rustgwas_manual.pdf)
 
 ## Reproducible GWAS and genomic selection
 
@@ -57,40 +73,69 @@ rownames(geno) <- paste0("sample_", seq_len(n))
 colnames(geno) <- paste0("SNP_", seq_len(m))
 geno[sample.int(length(geno), 20L)] <- NA_real_
 
-# Mean-impute missing calls for this example and make a quantitative trait.
-means <- colMeans(geno, na.rm = TRUE)
+# Keep hard calls for QC/HWE and use a separate mean-imputed matrix only for
+# the simulated trait and methods that explicitly require complete dosages.
+geno_raw <- geno
+geno_model <- geno
+means <- colMeans(geno_model, na.rm = TRUE)
 miss <- which(is.na(geno), arr.ind = TRUE)
-geno[miss] <- means[miss[, 2L]]
-y <- 1.5 * geno[, 3L] - 1.0 * geno[, 12L] + rnorm(n)
+geno_model[miss] <- means[miss[, 2L]]
+y <- 1.5 * geno_model[, 3L] - 1.0 * geno_model[, 12L] + rnorm(n)
 
 library(rustgwas)
-qc <- geno_qc(geno)
-filtered <- geno_filter(geno, maf_min = 0.05, call_rate_min = 0.90)
-grm <- kinship_vanraden(geno)
-gwas <- gwas_scan(geno, y)
-head(gwas[order(gwas$p_value), ])
+qc <- geno_qc(geno_raw)
+filtered <- geno_filter(geno_raw, maf_min = 0.05, call_rate_min = 0.90)
+sample_stats <- sample_qc(geno_raw, call_rate_min = 0.90)
+hwe <- hwe_test(geno_raw, method = "exact", p_adjust = "BH")
+ld <- ld_prune(filtered$genotype, window_size = 50L,
+               step = 10L, r2_threshold = 0.2)
+
+pca <- pca_genotype(ld$genotype, n_components = 5L)
+grm <- kinship_vanraden(filtered$genotype)
+gwas_glm <- gwas_scan(filtered$genotype, y,
+                      covariates = pca$scores[, 1:3, drop = FALSE])
+gwas_mixed <- gwas_mlm(filtered$genotype, y, K = grm,
+                       covariates = pca$scores[, 1:3, drop = FALSE])
+head(gwas_mixed[order(gwas_mixed$p_value), ])
+heritability <- heritability_reml(y, K = grm)
 
 set.seed(7)
 train <- sample.int(n, 60L); test <- setdiff(seq_len(n), train)
-fit <- gblup(geno[train, , drop = FALSE], y[train],
-             test_geno = geno[test, , drop = FALSE], lambda = 1)
+fit <- gblup(geno_model[train, , drop = FALSE], y[train],
+             test_geno = geno_model[test, , drop = FALSE], lambda = 1)
 fit$predictions
+
+cv <- cross_validate_gs(
+  geno, y, method = "rrblup", folds = 5L, repeats = 3L, seed = 7L
+)
+cv$summary
 
 # Delimited genotype files use the same samples-in-rows convention.
 write_genotype_table(geno, "genotypes.tsv")
 geno_again <- read_genotype_table("genotypes.tsv")
+
+bundle <- export_paper_bundle(
+  list(qc = qc, sample_qc = sample_stats, hwe = hwe, pca = pca,
+       gwas_glm = gwas_glm, gwas_mlm = gwas_mixed,
+       heritability = heritability, cross_validation = cv),
+  "paper_results",
+  parameters = list(seed = 7L, maf_min = 0.05, call_rate_min = 0.90)
+)
 ```
 
 ## Data contract and outputs
 
 - `geno` is a numeric matrix with **samples in rows and markers in columns**. Phenotypes must follow the sample-row order.
 - Genotypes are additive diploid alternate-allele dosages: `0`, `1`, or `2`; missing values are `NA`.
-- The current wrappers accept missing dosages. For reproducible analyses, impute marker means after removing all-missing or monomorphic markers; keep marker IDs and order identical between training and test matrices.
-- `geno_qc()` returns one row per marker with QC statistics. `geno_filter()` returns a filtered matrix, marker keep vector, and full QC table. `kinship_vanraden()` returns an `n x n` GRM. `gwas_scan()` returns marker effects, standard errors, test statistics, degrees of freedom, marker-specific sample sizes, p-values, and BH q-values. `gblup()` returns fitted values, breeding values, optional test predictions, and `lambda`.
+- Missing dosages are mean-imputed from the relevant training or analysis set where documented. Keep marker IDs, coded alleles, and marker order identical between training and test matrices.
+- PLINK BED has no universal REF/ALT meaning. `read_plink_bed()` requires an explicit A1/A2 dosage convention and records it in the `coded_allele` attribute. VCF input returns ALT dosage.
+- Model result objects retain parameters, sample counts, diagnostics, and limitations needed for method reporting.
 
 ## Limitations
 
-- Additive diploid dosage only: no dominance, haplotypes, polyploid dosage, genotype probabilities, or allele-flip reconciliation.
-- Dense in-memory matrices only; memory scales with samples times markers. Delimited-table I/O is supported; PLINK BED/BIM/FAM, VCF, BGEN, dosage probabilities, and compressed genotype formats are not parsed directly.
-- GWAS is quantitative-trait, single-marker linear regression; it is not logistic GWAS or a mixed-model association test.
-- Genomic selection is fixed-`lambda` ridge GBLUP using a VanRaden GRM. `lambda` must be finite and positive; variance-component estimation, cross-validation, and multi-trait models are not included.
+- Additive diploid hard calls only: no dominance, haplotypes, polyploid dosage, genotype probabilities, BGEN, allele-flip reconciliation, or compressed VCF.
+- Dense in-memory matrices only. For biobank-scale association, LD, PCA, or Bayesian sampling, use established disk-backed command-line tools and use this package for validated moderate-scale workflows.
+- GWAS currently supports quantitative traits. Logistic, survival, multi-trait, gene-environment, rare-variant burden, and full LOCO scans are not included.
+- `gwas_mlm()` is an EMMAX/GLS-style scan. Its automatic penalty estimate is a screening estimate; use `heritability_reml()` or external REML software for reported variance components.
+- HWE filtering is population-dependent and should generally be optional in structured breeding populations.
+- Bayesian models require enough iterations and convergence assessment for publication; short settings are suitable only for tests and exploratory work.

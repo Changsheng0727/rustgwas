@@ -1,15 +1,18 @@
 Package: rustgwas
 Title: Fast Genomic Analysis Kernels Backed by Rust
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: c(
-    person("Codex", role = c("aut", "cre"), email = "codex@example.com")
+    person("Changsheng0727", role = c("aut", "cre"),
+           email = "2821452633@qq.com")
   )
-Author: Codex [aut, cre]
-Maintainer: Codex <codex@example.com>
+Author: Changsheng0727 [aut, cre]
+Maintainer: Changsheng0727 <2821452633@qq.com>
 Description: Lightweight Rust-accelerated kernels for genotype quality control,
     genomic relationship matrices, single-marker genome-wide association
-    analysis, and genomic prediction. R wrappers provide validation and
-    analysis-friendly result objects.
+    analysis, mixed-model association, linkage disequilibrium, heritability,
+    and genomic prediction. R wrappers provide validated paper-oriented
+    workflows, repeated cross-validation, visualization, and reproducible
+    result export.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

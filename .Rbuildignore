@@ -8,3 +8,4 @@
 
 ^\.vscode$
 ^src/rust/vendor$
+^src/vendor$

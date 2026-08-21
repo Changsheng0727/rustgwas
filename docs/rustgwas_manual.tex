@@ -1,0 +1,718 @@
+% !TEX program = xelatex
+\documentclass[UTF8,a4paper,11pt]{ctexart}
+
+\usepackage[a4paper,margin=2.35cm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,longtable,tabularx,array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{graphicx}
+
+\definecolor{navy}{RGB}{31,78,121}
+\definecolor{codebg}{RGB}{246,248,250}
+\definecolor{codegray}{RGB}{90,98,108}
+\definecolor{rulegray}{RGB}{210,216,222}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  urlcolor=navy,
+  citecolor=navy,
+  pdftitle={rustgwas 0.3.0 操作说明手册},
+  pdfauthor={Changsheng0727}
+}
+
+\lstset{
+  language=R,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{navy}\bfseries,
+  commentstyle=\color{codegray},
+  stringstyle=\color{red!65!black},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{rulegray},
+  framerule=0.4pt,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  showstringspaces=false,
+  numbers=left,
+  numberstyle=\tiny\color{codegray},
+  numbersep=7pt,
+  xleftmargin=1.8em,
+  framexleftmargin=1.5em
+}
+
+\newcommand{\pkg}{\textsf{rustgwas}}
+\newcommand{\fn}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\Rlang}{\textsf{R}}
+\newcommand{\important}[1]{\textbf{\color{navy}#1}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\pkg{} 0.3.0 操作说明手册}
+\fancyhead[R]{Changsheng0727}
+\fancyfoot[C]{\thepage}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.35em}
+\setlist{itemsep=0.25em,topsep=0.35em}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{2.2cm}
+  {\Huge\bfseries rustgwas 0.3.0\par}
+  \vspace{0.6cm}
+  {\LARGE GWAS 与基因组选择分析包\par}
+  \vspace{1.5cm}
+  {\Large 操作说明手册\par}
+  \vfill
+  \begin{tabular}{rl}
+    作者：& Changsheng0727 \\
+    邮箱：& \texttt{2821452633@qq.com} \\
+    版本：& 0.3.0 \\
+    适用对象：& 生物信息学、数量遗传学和作物育种研究人员
+  \end{tabular}
+  \vfill
+  {\large 2026 年 8 月\par}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+\section{手册概述}
+
+\pkg{} 是一个面向中等规模全基因组数据分析的 \Rlang{} 包。它使用 Rust 提供部分数值计算内核，并通过 \Rlang{} 接口完成质量控制、群体结构分析、基因组关系矩阵、单标记 GWAS、混合模型 GWAS、基因组选择、交叉验证、可视化和论文结果导出。
+
+本手册的代码均以 \pkg{} 0.3.0 为准。包采用样本乘标记的矩阵方向，即矩阵的行是样本，列是标记。包主要面向定量性状和二倍体硬调用数据；它不是面向超大规模队列的磁盘型替代工具。
+
+\subsection{已实现的主要能力}
+
+\begin{itemize}
+  \item 标记级和样本级 QC、MAF、call rate、HWE、LD pruning 和 LD clumping；
+  \item PCA、VanRaden GRM 和训练集到测试集的 cross-GRM；
+  \item 单标记线性 GWAS、协变量调整和 EMMAX/GLS 风格混合模型 GWAS；
+  \item GBLUP、RR-BLUP、Bayesian Ridge 和 Bayesian LASSO；
+  \item 重复 K 折交叉验证，以及相关系数、RMSE、MAE、偏差、$R^2$ 和回归斜率；
+  \item Manhattan 图、QQ 图、预测值图以及带 session 信息和参数记录的论文结果包。
+\end{itemize}
+
+\subsection{不属于当前版本的功能}
+
+当前版本不支持 dominance 模型、单倍型模型、polyploid dosage、基因型概率、BGEN、压缩 VCF、logistic GWAS、生存模型、多性状模型、稀有变异 burden 检验和完整的 LOCO 扫描。大规模研究应考虑 PLINK、GEMMA、EMMAX、GCTA 等专用工具，并可使用本包完成验证性或中等规模分析。
+
+\section{安装与环境}
+
+\subsection{运行环境}
+
+建议使用以下环境：
+
+\begin{longtable}{p{0.25\textwidth}p{0.63\textwidth}}
+\toprule
+项目 & 建议或要求 \\
+\midrule
+\endhead
+\Rlang{} & R $\geq$ 4.2；本手册在 R 4.6.0 上验证 \\
+RStudio & 可选，用于编辑脚本、运行代码和查看图形 \\
+Rust & 需要从源码编译时使用 rustc 和 Cargo \\
+Windows & 需要 Rtools；本地验证使用 Rtools45 \\
+数据 & 数值型二倍体硬调用，0、1、2，缺失为 NA \\
+\bottomrule
+\end{longtable}
+
+\subsection{安装本地源码包}
+
+在包含 \texttt{rustgwas\_0.3.0.tar.gz} 的目录中执行：
+
+\begin{lstlisting}
+install.packages(
+  "rustgwas_0.3.0.tar.gz",
+  repos = NULL,
+  type = "source"
+)
+\end{lstlisting}
+
+Windows 从源码安装时，R 需要能够找到 Rtools、Cargo 和 Rust。安装完成后，在 RStudio 中验证：
+
+\begin{lstlisting}
+library(rustgwas)
+packageVersion("rustgwas")
+\end{lstlisting}
+
+预期版本为 \texttt{0.3.0}。如果从 GitHub 安装开发版，先安装 \texttt{remotes}：
+
+\begin{lstlisting}
+install.packages("remotes")
+remotes::install_github("Changsheng0727/rustgwas")
+\end{lstlisting}
+
+上面的 GitHub 地址要求仓库名确实为 \texttt{rustgwas}；如果实际仓库名称不同，应替换最后一段。
+
+\subsection{安装后检查}
+
+\begin{lstlisting}
+stopifnot(as.character(packageVersion("rustgwas")) == "0.3.0")
+getNamespaceExports("rustgwas")
+sessionInfo()
+\end{lstlisting}
+
+如果本地安装失败，优先检查 R 版本、Rtools、Cargo 是否在 PATH 中，以及当前用户是否有写入 R library 的权限。
+
+\section{数据契约}
+
+\subsection{基因型矩阵}
+
+所有主要分析函数都使用如下数据契约：
+
+\begin{itemize}
+  \item 行对应样本，列对应标记；
+  \item 0、1、2 分别表示二倍体剂量；
+  \item 缺失值使用 \texttt{NA}；不接受 NaN、Inf 或超出 [0,2] 的值；
+  \item 样本名放在 \texttt{rownames(geno)}，标记名放在 \texttt{colnames(geno)}；
+  \item 用于训练和测试的矩阵应具有相同、唯一且顺序一致的标记名。
+\end{itemize}
+
+\important{QC 和 HWE 使用原始硬调用矩阵。} 需要完整矩阵的模型可以按照函数文档执行均值填补，但不要把小数均值填补后的剂量矩阵再传给只接受硬调用的 \fn{geno_qc}、\fn{sample_qc} 或 \fn{hwe_test}。
+
+\subsection{表型和协变量}
+
+表型是长度等于样本数的数值向量，顺序必须与基因型矩阵行顺序一致。允许的表型缺失值为 \texttt{NA}；分析函数会在相应的模型中排除不完整观测。协变量可以是数值向量、矩阵或数据框，行顺序和样本数必须与基因型矩阵一致。模型会自动加入截距。
+
+\begin{lstlisting}
+geno <- matrix(c(0, 1, 2, 1, 0, 2), nrow = 3, byrow = TRUE)
+rownames(geno) <- c("line_01", "line_02", "line_03")
+colnames(geno) <- c("SNP_001", "SNP_002")
+phenotype <- c(10.2, 12.8, 11.4)
+covariate <- c(0.1, -0.3, 0.2)
+\end{lstlisting}
+
+\section{读取和写出基因型}
+
+\subsection{分隔文本表}
+
+文本表的第一列通常为样本 ID，表头中的其余列为标记 ID：
+
+\begin{lstlisting}
+geno <- read_genotype_table(
+  "genotypes.tsv",
+  sample_column = 1,
+  sep = "\\t",
+  header = TRUE,
+  na_strings = c("NA", ".", "-")
+)
+
+write_genotype_table(geno, "genotypes_copy.tsv", sep = "\\t")
+\end{lstlisting}
+
+\fn{read_genotype_table} 会检查样本 ID、标记 ID 的唯一性，以及剂量是否在 [0,2]。\fn{write_genotype_table} 要求矩阵同时具有样本行名和标记列名。
+
+\subsection{PLINK BED/BIM/FAM}
+
+\fn{read_plink_bed} 支持未压缩、SNP-major 模式的 PLINK 1 BED。可以显式提供 BIM 和 FAM 文件，也可以提供样本数和标记数：
+
+\begin{lstlisting}
+geno <- read_plink_bed(
+  "cohort.bed",
+  bim = "cohort.bim",
+  fam = "cohort.fam",
+  allele = "A1"
+)
+
+attr(geno, "coded_allele")
+attr(geno, "marker_map")
+\end{lstlisting}
+
+BED 本身不定义 VCF 意义上的 REF/ALT。\texttt{allele = "A1"} 或 \texttt{"A2"} 表示计数哪个 BIM 等位基因。标准六列 BIM 会额外返回 \texttt{marker\_map}，其中包含染色体、位置、A1、A2、计数等位基因和另一个等位基因。论文报告 effect allele 时必须保留该元数据。
+
+\subsection{VCF}
+
+\fn{read_vcf_genotype} 返回 ALT 剂量，支持未分相、二倍体、双等位 SNP：
+
+\begin{lstlisting}
+geno <- read_vcf_genotype("cohort.vcf")
+variant_map <- attr(geno, "variant_map")
+
+# 只按指定顺序保留一部分样本
+geno_sub <- read_vcf_genotype(
+  "cohort.vcf",
+  samples = c("sample_03", "sample_01")
+)
+\end{lstlisting}
+
+当前版本明确拒绝 phased genotype、多等位位点、indel、symbolic allele 和压缩 VCF。
+
+\section{质量控制}
+
+\subsection{标记级 QC 和过滤}
+
+\begin{lstlisting}
+qc <- geno_qc(geno)
+head(qc)
+
+filtered <- geno_filter(
+  geno,
+  maf_min = 0.05,
+  call_rate_min = 0.90
+)
+geno_qc_filtered <- filtered$qc[filtered$keep, , drop = FALSE]
+geno_filtered <- filtered$genotype
+\end{lstlisting}
+
+\fn{geno_qc} 返回每个标记的调用率、缺失率、等位基因频率和 MAF。\fn{geno_filter} 返回 \texttt{genotype}、\texttt{keep} 和过滤前的 \texttt{qc} 表。建议保存过滤前后标记数，写入论文方法和结果。
+
+\subsection{样本级 QC}
+
+\begin{lstlisting}
+sample_stats <- sample_qc(
+  geno,
+  call_rate_min = 0.90
+)
+head(sample_stats)
+geno_sample_filtered <- geno[sample_stats$keep, , drop = FALSE]
+\end{lstlisting}
+
+样本 QC 提供调用率、缺失率和 observed heterozygosity。样本过滤应在计算 PCA、GRM 和 GWAS 之前完成，并记录被排除的样本。
+
+\subsection{HWE 检验}
+
+\begin{lstlisting}
+hwe <- hwe_test(
+  geno,
+  method = "exact",
+  p_adjust = "BH"
+)
+subset(hwe, status != "ok")
+\end{lstlisting}
+
+默认 exact 方法适合小样本和稀有等位基因。\texttt{chisq} 方法是渐近检验，默认会拒绝期望计数过小的结果。该函数是 pooled、二倍体、双等位标记的 HWE 检验；在结构化育种群体、家系数据、病例对照数据和性染色体数据中，不应将 pooled HWE 结果无条件作为全基因组过滤标准。
+
+\section{LD、PCA 和基因组关系}
+
+\subsection{LD pruning}
+
+\begin{lstlisting}
+ld <- ld_prune(
+  geno_filtered,
+  window_size = 50L,
+  step = 10L,
+  r2_threshold = 0.20
+)
+geno_ld <- ld$genotype
+ld$ld_summary[!ld$ld_summary$keep, , drop = FALSE]
+\end{lstlisting}
+
+\texttt{window\_size} 和 \texttt{step} 默认以连续标记数表示。若有染色体和物理位置，应显式提供两者，函数会按染色体分组并在组内按位置排序，避免跨染色体比较：
+
+\begin{lstlisting}
+ld <- ld_prune(
+  geno_filtered,
+  window_size = 50L,
+  step = 1L,
+  r2_threshold = 0.20,
+  chromosome = marker_map$chromosome,
+  position = marker_map$position
+)
+\end{lstlisting}
+
+\subsection{LD clumping}
+
+\begin{lstlisting}
+association <- data.frame(
+  marker = colnames(geno_filtered),
+  chr = marker_map$chromosome,
+  pos = marker_map$position,
+  p_value = gwas$p_value
+)
+
+clumped <- ld_clump(
+  association,
+  geno_filtered,
+  chr_col = "chr",
+  pos_col = "pos",
+  p_col = "p_value",
+  marker_col = "marker",
+  window_size = 250000,
+  r2_threshold = 0.20
+)
+clumped$lead
+\end{lstlisting}
+
+当 \texttt{lead\_p\_threshold = NULL} 时，lead 阈值默认为 $0.05/N$，其中 $N$ 是有效 p 值数。若研究方案需要其他阈值，应显式提供 \texttt{lead\_p\_threshold} 和 \texttt{secondary\_p\_threshold}，避免把所有 LD 独立标记误称为显著位点。
+
+\subsection{PCA}
+
+\begin{lstlisting}
+pca <- pca_genotype(
+  geno_ld,
+  n_components = 5L,
+  center = TRUE,
+  scale = FALSE
+)
+pc_covariates <- pca$scores[, 1:3, drop = FALSE]
+\end{lstlisting}
+
+缺失值会按标记调用均值填补后再进行分解。PCA 的 scores 可作为 GWAS 协变量，loadings 可用于检查标记对群体结构的贡献。
+
+\subsection{VanRaden GRM}
+
+\begin{lstlisting}
+K <- kinship_vanraden(geno_filtered)
+dim(K)
+diag(K)[1:5]
+\end{lstlisting}
+
+GRM 的行列顺序必须与表型和协变量样本顺序一致。若提供了样本 ID，建议同时给 GRM 设置相同的行名和列名，并在混合模型中保留该顺序。
+
+\section{GWAS 分析}
+
+\subsection{单标记线性 GWAS}
+
+\begin{lstlisting}
+gwas_linear <- gwas_scan(
+  geno_filtered,
+  phenotype,
+  covariates = pc_covariates
+)
+
+gwas_linear <- gwas_linear[
+  order(gwas_linear$p_value, na.last = TRUE),
+]
+head(gwas_linear)
+\end{lstlisting}
+
+\fn{gwas_scan} 返回 marker、beta、standard error、statistic、df、p value、marker-specific sample size 和 BH q value。\texttt{map} 参数可以附加标记图谱信息，但图谱的行必须与标记列顺序一致。
+
+\subsection{混合模型 GWAS}
+
+\begin{lstlisting}
+gwas_mixed <- gwas_mlm(
+  geno_filtered,
+  phenotype,
+  K = K,
+  covariates = pc_covariates
+)
+
+gwas_mixed <- gwas_mixed[
+  order(gwas_mixed$p_value, na.last = TRUE),
+]
+attr(gwas_mixed, "lambda")
+\end{lstlisting}
+
+\fn{gwas_mlm} 是 EMMAX/GLS 风格的 dense mixed-model 扫描。若不提供 \texttt{lambda}，包会基于表型和 K 计算一次确定性的 method-of-moments 估计；若需要复现固定模型，可显式提供 GRM-scale 的正数 penalty。该实现适用于中等规模定量性状分析，不替代大型队列的专用 MLM 软件。
+
+\subsection{多重检验校正}
+
+\begin{lstlisting}
+gwas_linear$bonferroni <- adjust_gwas_pvalues(
+  gwas_linear$p_value,
+  methods = "bonferroni"
+)
+gwas_linear$holm <- adjust_gwas_pvalues(
+  gwas_linear$p_value,
+  methods = "holm"
+)
+gwas_linear$bh <- adjust_gwas_pvalues(
+  gwas_linear$p_value,
+  methods = "BH"
+)
+\end{lstlisting}
+
+论文中应预先声明使用的阈值和多重检验方案。不要只按最小 p 值挑选标记而不报告检验数量、效应值、标准误和有效样本量。
+
+\subsection{GWAS 图形}
+
+当结果表含有染色体、物理位置和 p 值列时：
+
+\begin{lstlisting}
+png("manhattan.png", width = 1600, height = 1000, res = 150)
+plot_manhattan(
+  gwas_mixed,
+  chromosome_col = "chromosome",
+  position_col = "position",
+  p_col = "p_value"
+)
+dev.off()
+
+png("qq.png", width = 1200, height = 1200, res = 150)
+plot_qq(gwas_mixed, p_col = "p_value")
+dev.off()
+\end{lstlisting}
+
+若 GWAS 表没有染色体和位置，Manhattan 图可以按照输入顺序绘制，但论文图应尽量使用真实图谱位置。
+
+\section{基因组选择}
+
+\subsection{GBLUP 和 RR-BLUP}
+
+GBLUP 适合直接使用基因组关系矩阵的预测；RR-BLUP 使用等价的标记效应表示。训练和测试标记必须完全匹配：
+
+\begin{lstlisting}
+set.seed(7)
+train_id <- sample.int(nrow(geno_filtered), 0.8 * nrow(geno_filtered))
+test_id <- setdiff(seq_len(nrow(geno_filtered)), train_id)
+
+fit_gblup <- gblup(
+  geno_filtered[train_id, , drop = FALSE],
+  phenotype[train_id],
+  test_geno = geno_filtered[test_id, , drop = FALSE],
+  lambda = 1
+)
+fit_rrblup <- rrblup_fit(
+  geno_filtered[train_id, , drop = FALSE],
+  phenotype[train_id],
+  lambda = 1,
+  test_geno = geno_filtered[test_id, , drop = FALSE]
+)
+
+fit_gblup$predictions
+predict(fit_rrblup)
+predict(fit_rrblup, geno_filtered[test_id, , drop = FALSE])
+\end{lstlisting}
+
+预测时，\texttt{NA} 会使用训练集标记均值填补。若训练矩阵有标记名，\texttt{newdata} 的标记名和顺序必须完全一致。
+
+\subsection{Bayesian Ridge 和 Bayesian LASSO}
+
+两种 Bayesian 模型使用 Gibbs sampler。示例：
+
+\begin{lstlisting}
+fit_br <- bayes_ridge_fit(
+  geno_filtered[train_id, , drop = FALSE],
+  phenotype[train_id],
+  iterations = 4000L,
+  burn_in = 1000L,
+  thin = 10L,
+  seed = 2026L,
+  test_geno = geno_filtered[test_id, , drop = FALSE]
+)
+
+fit_bl <- bayes_lasso_fit(
+  geno_filtered[train_id, , drop = FALSE],
+  phenotype[train_id],
+  iterations = 4000L,
+  burn_in = 1000L,
+  thin = 10L,
+  seed = 2026L
+)
+
+pred_br <- predict(fit_br,
+                   geno_filtered[test_id, , drop = FALSE])
+pred_bl <- predict(fit_bl,
+                   geno_filtered[test_id, , drop = FALSE])
+\end{lstlisting}
+
+短迭代次数只适合调试和探索。论文实验应检查不同 seed、有效后验抽样数、预测稳定性和收敛诊断，不应仅报告单次短链结果。
+
+\subsection{预测评价}
+
+\begin{lstlisting}
+metrics <- prediction_metrics(
+  phenotype[test_id],
+  fit_gblup$predictions
+)
+print(metrics)
+
+png("prediction.png", width = 1200, height = 1000, res = 150)
+plot_prediction(phenotype[test_id], fit_gblup$predictions)
+dev.off()
+\end{lstlisting}
+
+返回值包括样本数、correlation、RMSE、MAE、bias、$R^2$ 和 slope。指标解释必须结合性状尺度、测试集构成和是否存在家系或重复测量。
+
+\subsection{重复 K 折交叉验证}
+
+\begin{lstlisting}
+cv <- cross_validate_gs(
+  geno_filtered,
+  phenotype,
+  method = "rrblup",
+  folds = 5L,
+  repeats = 3L,
+  seed = 2026L,
+  lambda = 1
+)
+
+cv$summary
+head(cv$fold_metrics)
+head(cv$predictions)
+\end{lstlisting}
+
+\texttt{method} 可选 \texttt{gblup}、\texttt{rrblup}、\texttt{bayes\_ridge} 和 \texttt{bayes\_lasso}。每个折的填补统计量只使用训练折计算，测试表型只用于评价，从而避免测试折信息泄漏。若存在家系、环境或重复观测，应使用与研究设计相符的分组交叉验证方案。
+
+\section{遗传力估计}
+
+\begin{lstlisting}
+heritability <- heritability_reml(
+  phenotype,
+  K = K,
+  covariates = pc_covariates,
+  ci_level = 0.95,
+  grid_size = 201L
+)
+
+heritability$h2
+heritability$confidence_interval
+heritability$boundary
+heritability$converged
+heritability$limitations
+\end{lstlisting}
+
+\fn{heritability_reml} 使用 profile REML 估计 $h^2 = \sigma_g^2/(\sigma_g^2+\sigma_e^2)$。K 的尺度会影响方差分量和遗传力解释；用户提供的 K 不会被静默重标定。边界处的置信区间使用普通 $\chi^2_1$ profile cutoff，不保证边界混合分布下的标称覆盖率，应在论文中明确为近似区间。
+
+\section{论文结果导出}
+
+\subsection{导出结果包}
+
+\begin{lstlisting}
+bundle <- export_paper_bundle(
+  list(
+    qc = qc,
+    sample_qc = sample_stats,
+    hwe = hwe,
+    pca = pca,
+    gwas = gwas_mixed,
+    heritability = heritability,
+    cross_validation = cv
+  ),
+  output_dir = "paper_results",
+  parameters = list(
+    seed = 2026L,
+    maf_min = 0.05,
+    call_rate_min = 0.90,
+    folds = 5L,
+    repeats = 3L
+  ),
+  overwrite = TRUE
+)
+
+bundle
+\end{lstlisting}
+
+导出目录通常包括：
+
+\begin{itemize}
+  \item \texttt{manifest.csv} 和 \texttt{manifest.rds}：机器可读的文件清单；
+  \item \texttt{sessionInfo.txt}：R、操作系统和已加载包信息；
+  \item \texttt{parameters.txt}、\texttt{parameters.csv} 和 \texttt{parameters.rds}：分析参数；
+  \item 结果对象的 CSV：便于人工检查和制表；
+  \item 结果对象的 RDS：保留 S3 class、矩阵属性和模型诊断信息。
+\end{itemize}
+
+建议将原始输入数据的路径、文件校验值、软件版本、过滤阈值、随机种子、训练/测试划分和图形脚本一并归档。结果包不能替代原始数据和完整分析脚本。
+
+\section{推荐的完整分析流程}
+
+以下脚本展示一个适用于定量性状的基本流程。真实研究时应根据群体设计补充样本关系、批次、环境和实验重复信息。
+
+\begin{lstlisting}
+library(rustgwas)
+
+# 1. 读取数据
+geno <- read_genotype_table("genotypes.tsv")
+phenotype <- read.csv("phenotype.csv")$trait
+
+# 2. 原始 QC
+marker_qc <- geno_qc(geno)
+sample_qc_result <- sample_qc(geno, call_rate_min = 0.90)
+geno <- geno[sample_qc_result$keep, , drop = FALSE]
+phenotype <- phenotype[sample_qc_result$keep]
+
+# 3. 标记过滤和 HWE 记录
+filtered <- geno_filter(geno, maf_min = 0.05, call_rate_min = 0.90)
+geno <- filtered$genotype
+hwe <- hwe_test(geno, method = "exact", p_adjust = "BH")
+
+# 4. 结构、关系和 GWAS
+ld <- ld_prune(geno, window_size = 50L, step = 1L,
+               r2_threshold = 0.20)
+pca <- pca_genotype(ld$genotype, n_components = 5L)
+covariates <- pca$scores[, 1:3, drop = FALSE]
+K <- kinship_vanraden(geno)
+gwas <- gwas_mlm(geno, phenotype, K = K,
+                 covariates = covariates)
+
+# 5. 基因组选择交叉验证
+cv <- cross_validate_gs(
+  geno, phenotype, method = "rrblup",
+  folds = 5L, repeats = 3L, seed = 2026L
+)
+
+# 6. 保存论文结果
+export_paper_bundle(
+  list(marker_qc = marker_qc, sample_qc = sample_qc_result,
+       filtered = filtered, hwe = hwe, pca = pca, grm = K,
+       gwas = gwas, cv = cv),
+  "paper_results",
+  parameters = list(seed = 2026L, version = "rustgwas 0.3.0"),
+  overwrite = TRUE
+)
+\end{lstlisting}
+
+\section{常见问题和排查}
+
+\begin{longtable}{p{0.30\textwidth}p{0.58\textwidth}}
+\toprule
+现象 & 排查方法 \\
+\midrule
+\endhead
+找不到函数 & 先运行 \fn{library(rustgwas)}，再用 \fn{packageVersion("rustgwas")} 确认版本。 \\
+基因型值非法 & 检查是否传入了 0、1、2 以外的剂量、NaN 或 Inf；QC/HWE 不要使用均值填补后的非整数剂量。 \\
+训练测试标记不匹配 & 检查两矩阵的 \fn{colnames} 是否都存在、唯一且完全相同。 \\
+GRM 维度错误 & 检查 K 的行列数、行列名和基因型/表型样本顺序。 \\
+VCF 被拒绝 & 当前版本只接受未分相、二倍体、双等位 SNP 的未压缩 VCF。 \\
+PLINK 等位基因方向不确定 & 检查 \fn{attr(geno, "coded_allele")} 和六列 BIM 生成的 \fn{marker_map}。 \\
+源码安装失败 & 检查 Rtools、Cargo、rustc、R 版本和 PATH；优先使用提供的 vendor 离线依赖。 \\
+结果文件覆盖错误 & \fn{export_paper_bundle} 默认不覆盖；确认需要覆盖时显式使用 \fn{overwrite = TRUE}。 \\
+\bottomrule
+\end{longtable}
+
+\section{论文报告建议}
+
+使用本包发表结果时，建议至少报告：
+
+\begin{enumerate}
+  \item 样本数、标记数、基因型编码、缺失处理和 QC 阈值；
+  \item MAF、call rate、HWE 和 LD pruning 的具体规则；
+  \item PCA、GRM 的构造方法，以及混合模型中 K 和 lambda 的来源；
+  \item GWAS 的效应值、标准误、p 值校正方法、阈值和有效样本量；
+  \item GS 的训练/测试划分、交叉验证设计、模型参数和随机种子；
+  \item 软件版本、R 版本、Rust 编译环境、代码仓库和结果 bundle。
+\end{enumerate}
+
+不要把 exploratory screening 的结果直接表述为独立重复验证结果。特别是 HWE、边界遗传力区间、Bayesian 短链和有家系结构的随机划分，都需要结合研究设计谨慎解释。
+
+\appendix
+\section{公开函数速查表}
+
+\begin{longtable}{p{0.29\textwidth}p{0.59\textwidth}}
+\toprule
+函数 & 用途 \\
+\midrule
+\endhead
+\fn{read_genotype_table}, \fn{write_genotype_table} & 分隔文本基因型读写 \\
+\fn{read_plink_bed}, \fn{read_vcf_genotype} & PLINK BED 和未压缩 VCF 读取 \\
+\fn{geno_qc}, \fn{sample_qc}, \fn{geno_filter} & 标记/样本 QC 与过滤 \\
+\fn{hwe_test} & HWE exact 或卡方检验 \\
+\fn{ld_prune}, \fn{ld_clump} & LD pruning 和 GWAS marker clumping \\
+\fn{pca_genotype} & 基因型 PCA \\
+\fn{kinship_vanraden} & VanRaden GRM \\
+\fn{gwas_scan}, \fn{gwas_mlm} & 线性和混合模型 GWAS \\
+\fn{adjust_gwas_pvalues} & GWAS p 值校正 \\
+\fn{heritability_reml} & profile REML 遗传力估计 \\
+\fn{gblup}, \fn{rrblup_fit} & GBLUP 和 RR-BLUP \\
+\fn{bayes_ridge_fit}, \fn{bayes_lasso_fit} & Bayesian GS \\
+\fn{cross_validate_gs}, \fn{prediction_metrics} & GS 交叉验证和预测评价 \\
+\fn{plot_manhattan}, \fn{plot_qq}, \fn{plot_prediction} & 论文图形 \\
+\fn{export_paper_bundle} & 参数、session 和结果归档 \\
+\bottomrule
+\end{longtable}
+
+\section*{版本信息}
+
+本手册对应 \pkg{} 0.3.0。作者：Changsheng0727；邮箱：\texttt{2821452633@qq.com}。使用前请以包内帮助页面和当前源码为最终准确信息。
+
+\end{document}
