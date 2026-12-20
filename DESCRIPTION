@@ -1,4 +1,4 @@
-Package: rustgwas
+﻿Package: rustgwas
 Title: Fast Genomic Analysis Kernels Backed by Rust
 Version: 0.3.0
 Authors@R: c(
@@ -13,7 +13,7 @@ Description: Lightweight Rust-accelerated kernels for genotype quality control,
     and genomic prediction. R wrappers provide validated paper-oriented
     workflows, repeated cross-validation, visualization, and reproducible
     result export.
-License: MIT + file LICENSE
+License: file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends:
@@ -24,3 +24,4 @@ Config/testthat/edition: 3
 SystemRequirements: Cargo (Rust's package manager), rustc
 Config/rextendr/version: 0.5.0
 Config/roxygen2/version: 8.0.0
+

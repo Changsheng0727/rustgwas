@@ -1,4 +1,4 @@
-# rustgwas
+﻿# rustgwas
 
 `rustgwas` is an R package for reproducible quantitative-trait GWAS and genomic selection. Rust-backed kernels accelerate genotype QC, VanRaden genomic relationship matrices (GRMs), cross-GRMs, and single-marker linear scans; R provides validated paper-oriented models, diagnostics, cross-validation, visualization, and export.
 
@@ -139,3 +139,10 @@ bundle <- export_paper_bundle(
 - `gwas_mlm()` is an EMMAX/GLS-style scan. Its automatic penalty estimate is a screening estimate; use `heritability_reml()` or external REML software for reported variance components.
 - HWE filtering is population-dependent and should generally be optional in structured breeding populations.
 - Bayesian models require enough iterations and convergence assessment for publication; short settings are suitable only for tests and exploratory work.
+
+## License
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
+This project is licensed under the MIT + NO CLAUDE License (MITNC-1.0). See the [LICENSE](LICENSE) file for details.
+
