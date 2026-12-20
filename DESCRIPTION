@@ -1,4 +1,4 @@
-﻿Package: rustgwas
+Package: rustgwas
 Title: Fast Genomic Analysis Kernels Backed by Rust
 Version: 0.3.0
 Authors@R: c(

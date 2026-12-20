@@ -1,4 +1,4 @@
-﻿# rustgwas
+# rustgwas
 
 `rustgwas` is an R package for reproducible quantitative-trait GWAS and genomic selection. Rust-backed kernels accelerate genotype QC, VanRaden genomic relationship matrices (GRMs), cross-GRMs, and single-marker linear scans; R provides validated paper-oriented models, diagnostics, cross-validation, visualization, and export.
 
